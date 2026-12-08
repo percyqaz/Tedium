@@ -1,6 +1,8 @@
 namespace Tedium
 
+open System.IO
 open System.Diagnostics
+open System.Text
 open System.Text.Json
 
 module GitHub =
@@ -12,10 +14,21 @@ module GitHub =
     type IssueContext =
         {
             Repo: string
-            Number: string
+            Issue: string
         }
 
-        override this.ToString() : string = sprintf "%s/#%s" this.Repo this.Number
+        override this.ToString() : string = sprintf "%s/#%s" this.Repo this.Issue
+
+    type GithubContext =
+        {
+            Repo: string
+            Issue: string option
+        }
+
+        override this.ToString() : string =
+            match this.Issue with
+            | Some issue -> sprintf "%s/#%s" this.Repo issue
+            | None -> sprintf "%s/#???" this.Repo
 
     let private run_gh_command (command: string) : Result<string, string> =
         let start_info =
@@ -39,21 +52,70 @@ module GitHub =
 
         if proc.ExitCode <> 0 then Error(if output = "" then error else output) else Ok(output)
 
-    let get_issues (repo: string) : Result<Issue array, string> =
-        run_gh_command("issue list -L 100 --json assignees,author,body,labels,number,title,updatedAt --repo " + repo)
-        |> Result.map JsonSerializer.Deserialize<Issue array>
+    let get_issues (repo: string) : Result<GithubIssue array, string> =
+        $"issue list -L 100 --json assignees,author,body,labels,number,title,updatedAt --repo {repo}"
+        |> run_gh_command
+        |> Result.map JsonSerializer.Deserialize<GithubIssue array>
 
-    let get_issue (ctx: IssueContext) : Result<Issue, string> =
-        run_gh_command(
-            "issue view --json assignees,author,body,labels,number,title,updatedAt --repo "
-            + ctx.Repo
-            + " "
-            + ctx.Number
-        )
-        |> Result.map JsonSerializer.Deserialize<Issue>
+    let get_issue (ctx: IssueContext) : Result<GithubIssue, string> =
+        $"issue view --json assignees,author,body,labels,number,title,updatedAt --repo {ctx.Repo} {ctx.Issue}"
+        |> run_gh_command
+        |> Result.map JsonSerializer.Deserialize<GithubIssue>
 
     let close_issue (ctx: IssueContext) : Result<unit, string> =
-        run_gh_command("issue close --repo " + ctx.Repo + " " + ctx.Number) |> Result.map ignore
+        $"issue close --repo {ctx.Repo} {ctx.Issue}" |> run_gh_command |> Result.map ignore
 
     let reopen_issue (ctx: IssueContext) : Result<unit, string> =
-        run_gh_command("issue reopen --repo " + ctx.Repo + " " + ctx.Number) |> Result.map ignore
+        $"issue reopen --repo {ctx.Repo} {ctx.Issue}" |> run_gh_command |> Result.map ignore
+
+    let issue_from_item (item: TodoElement) : title: string * body: string * labels: string list =
+        let body = StringBuilder()
+        body.AppendLine("### Overview") |> ignore
+
+        for line in item.FrontMatter do
+            body.AppendLine(line) |> ignore
+
+        if item.Items.Count > 0 then
+            body.AppendLine("").AppendLine("### Tasks") |> ignore
+
+            for child in item.Items do
+                match child.Guts with
+                | Item i -> body.Append(if i.Done then "- [x] " else "- [ ] ").AppendLine(i.Text) |> ignore
+                | _ -> ()
+
+        let title, labels =
+            match item.Guts with
+            | Item i ->
+                i.Text.Replace("\"", "'"),
+                i.Tags
+                |> Seq.choose(fun t ->
+                    if t.Label.StartsWith("gh_") && t.Value.IsNone then
+                        Some(t.Label.Substring(3).Replace("_", " "))
+                    else
+                        None
+                )
+                |> List.ofSeq
+            | File f -> f.Path, []
+
+        title, body.ToString(), labels
+
+    let update_or_create_issue (ctx: GithubContext, item: TodoElement) : Result<string, string> =
+        let body_tmp = Path.GetTempFileName()
+        let title, body, labels = issue_from_item(item)
+        File.WriteAllText(body_tmp, body)
+
+        match ctx.Issue with
+        | Some issue ->
+            // todo: patch labels
+            $"issue edit --title \"{title}\" --body-file {body_tmp} {issue}" |> run_gh_command
+        | None ->
+            let labels = String.concat "," labels
+
+            $"issue create --title \"{title}\" --body-file {body_tmp} --label \"{labels}\""
+            |> run_gh_command
+            |> function
+                | Error reason -> Error reason
+                | Ok(reply) ->
+                    let issue = reply.Split("issues/").[1]
+                    item.ToggleTag({ Label = "gh"; Value = ValueSome issue })
+                    Ok("Created issue #" + issue)

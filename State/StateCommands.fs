@@ -248,6 +248,12 @@ type StateCommands =
             | Mode.Calendar cm -> Mode.Normal(cm.ToNormalMode())
 
     [<Extension>]
+    static member SyncGitHubIssue(state: State) : unit =
+        match GitHub.update_or_create_issue(state.Mode.GithubInfo().Value, state.Mode.Selected.Value) with
+        | Ok reply -> state.StatusLine <- reply
+        | Error reason -> state.StatusLine <- reason
+
+    [<Extension>]
     static member ShowGitHubIssue(state: State) : unit =
         match state.Mode.GithubIssueInfo() with
         | Some ctx ->
@@ -292,6 +298,7 @@ type StateCommands =
         | "color_tag" -> state.ColorTag(args)
         | "calendar" -> state.ToggleCalendar()
         | "gh_show" -> state.ShowGitHubIssue()
+        | "gh_sync" -> state.SyncGitHubIssue()
         | _ -> state.StatusLine <- sprintf "Unrecognised command '%s'" split.[0]
 
     [<Extension>]

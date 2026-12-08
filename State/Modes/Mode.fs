@@ -55,5 +55,21 @@ type Mode =
                 | Mode.Calendar cm -> cm.SelectedCalendarItem.Value.Scope
 
             match scope.GetTagValue("repo"), item.GetTagValue("gh") with
-            | Some(ValueSome(repo)), Some(ValueSome(issue)) -> Some { Repo = repo; Number = issue }
+            | Some(ValueSome(repo)), Some(ValueSome(issue)) -> Some { Repo = repo; Issue = issue }
+            | _ -> None
+
+    member this.GithubInfo() : GitHub.GithubContext option =
+        match this.Selected with
+        | None -> None
+        | Some item ->
+            let scope =
+                match this with
+                | Mode.GlobalSearch sm -> sm.SelectedSearchResult.Value.Scope
+                | Mode.Normal nm -> nm.Scope
+                | Mode.Search sm -> sm.Scope
+                | Mode.Calendar cm -> cm.SelectedCalendarItem.Value.Scope
+
+            match scope.GetTagValue("repo"), item.GetTagValue("gh") with
+            | Some(ValueSome(repo)), Some(ValueSome(issue)) -> Some { Repo = repo; Issue = Some issue }
+            | Some(ValueSome(repo)), _ -> Some { Repo = repo; Issue = None }
             | _ -> None

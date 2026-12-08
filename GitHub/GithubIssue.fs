@@ -9,7 +9,7 @@ type GithubIdentity =
         Login: string
     }
 
-type Label =
+type GithubLabel =
     {
         [<JsonPropertyName("name")>]
         Name: string
@@ -19,7 +19,7 @@ type Label =
         Color: string
     }
 
-type Issue =
+type GithubIssue =
     {
         [<JsonPropertyName("assignees")>]
         Assignees: GithubIdentity list
@@ -28,7 +28,7 @@ type Issue =
         [<JsonPropertyName("body")>]
         Body: string
         [<JsonPropertyName("labels")>]
-        Labels: Label list
+        Labels: GithubLabel list
         [<JsonPropertyName("number")>]
         Number: int
         [<JsonPropertyName("title")>]
@@ -44,7 +44,7 @@ type Issue =
 
         Console.Write((this.UpdatedAt.ToShortDateString() + " by " + this.Author.Login + " ").ForeColor(0x666666))
 
-        let inline label_to_string (label: Label) =
+        let inline label_to_string (label: GithubLabel) =
             label.Name.Replace(" ", "").ForeColor(Convert.ToInt32(label.Color, 16))
 
         Console.WriteLine(String.concat " " (this.Labels |> Seq.map label_to_string))

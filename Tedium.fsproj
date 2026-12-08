@@ -13,8 +13,6 @@
     <Compile Include="CLI\CommandBuffer.fs" />
     <Compile Include="CLI\TextBuffer.fs" />
     <Compile Include="CLI\ConfigFile.fs" />
-    <Compile Include="GitHub\Issues.fs" />
-    <Compile Include="GitHub\GitHub.fs" />
     <Compile Include="TodoList\Tag.fs" />
     <Compile Include="TodoList\TodoItem.fs" />
     <Compile Include="TodoList\TodoItemParser.fs" />
@@ -22,6 +20,8 @@
     <Compile Include="TodoList\TodoListRoot.fs" />
     <Compile Include="TodoList\SearchQuery.fs" />
     <Compile Include="TodoList\Operations.fs" />
+    <Compile Include="GitHub\GithubIssue.fs" />
+    <Compile Include="GitHub\GitHub.fs" />
     <Compile Include="State\Modes\NormalMode.fs" />
     <Compile Include="State\Modes\SearchMode.fs" />
     <Compile Include="State\Modes\GlobalSearchMode.fs" />
