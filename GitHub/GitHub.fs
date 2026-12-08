@@ -68,7 +68,7 @@ module GitHub =
     let reopen_issue (ctx: IssueContext) : Result<unit, string> =
         $"issue reopen --repo {ctx.Repo} {ctx.Issue}" |> run_gh_command |> Result.map ignore
 
-    let issue_from_item (item: TodoElement) : title: string * body: string * labels: string list =
+    let issue_from_item (item: TodoElement) : title: string * body: string * labels: Set<string> =
         let body = StringBuilder()
         body.AppendLine("### Overview") |> ignore
 
@@ -94,8 +94,8 @@ module GitHub =
                     else
                         None
                 )
-                |> List.ofSeq
-            | File f -> f.Path, []
+                |> Set.ofSeq
+            | File f -> f.Path, Set.empty
 
         title, body.ToString(), labels
 
@@ -106,7 +106,32 @@ module GitHub =
 
         match ctx.Issue with
         | Some issue ->
-            // todo: patch labels
+            match get_issue({ Repo = ctx.Repo; Issue = issue }) with
+            | Error reason -> Error reason
+            | Ok existing_issue ->
+
+            let existing_labels = existing_issue.Labels |> Seq.map _.Name |> Set.ofSeq
+            let preserved_labels = Set.intersect labels existing_labels
+
+            let removed_labels =
+                Set.difference existing_labels preserved_labels |> String.concat ","
+
+            let added_labels = Set.difference labels existing_labels |> String.concat ","
+
+            if added_labels <> "" then
+                $"issue edit --add-label \"{added_labels}\" {issue}"
+                |> run_gh_command
+                |> function
+                    | Error reason -> printfn "%s" reason
+                    | _ -> ()
+
+            if removed_labels <> "" then
+                $"issue edit --remove-label \"{removed_labels}\" {issue}"
+                |> run_gh_command
+                |> function
+                    | Error reason -> printfn "%s" reason
+                    | _ -> ()
+
             $"issue edit --title \"{title}\" --body-file {body_tmp} {issue}" |> run_gh_command
         | None ->
             let labels = String.concat "," labels
