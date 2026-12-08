@@ -251,9 +251,33 @@ type StateCommands =
     static member SyncGitHubIssue(state: State) : unit =
         state.MarkDirty()
 
-        match GitHub.sync_with_issue(state.Mode.GithubInfo().Value, state.Mode.Selected.Value) with
-        | Ok reply -> state.StatusLine <- reply
-        | Error reason -> state.StatusLine <- reason
+        match state.Mode.Selected, state.Mode.GithubInfo() with
+        | Some selected, Some ctx ->
+            if selected.GetTagValue("gh_prio").IsSome then
+                state.SyncGitHubPriorities()
+            else
+                match GitHub.sync_with_issue(ctx, selected) with
+                | Ok reply -> state.StatusLine <- reply
+                | Error reason -> state.StatusLine <- reason
+        | _ -> ()
+
+    [<Extension>]
+    static member SyncGitHubPriorities(state: State) : unit =
+        state.MarkDirty()
+
+        let scope =
+            match state.Mode with
+            | Mode.GlobalSearch sm -> sm.SelectedSearchResult |> Option.map _.Scope
+            | Mode.Normal nm -> Some(nm.Scope)
+            | Mode.Search sm -> Some(sm.Scope)
+            | Mode.Calendar cm -> Some(cm.SelectedCalendarItem |> Option.map _.Scope |> Option.defaultValue cm.Scope)
+
+        match scope with
+        | Some scope ->
+            match GitHub.update_priorities(scope) with
+            | Ok reply -> state.StatusLine <- reply
+            | Error reason -> state.StatusLine <- reason
+        | _ -> ()
 
     [<Extension>]
     static member ShowGitHubIssue(state: State) : unit =

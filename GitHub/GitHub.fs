@@ -208,3 +208,48 @@ module GitHub =
             | Ok existing_issue -> import_github_issue(existing_issue, item)
         | None when item.FrontMatter.Count > 0 -> create_github_issue(item)
         | None -> Error("Write a description first!")
+
+    let update_priorities (repo_root: TodoElement) : Result<string, string> =
+        match repo_root.GetTagValue("repo") with
+        | Some(ValueNone)
+        | None -> Error("Must be in a repo!")
+        | Some(ValueSome repo) ->
+
+        match
+            repo_root.Items
+            |> Seq.tryPick(fun i ->
+                match i.GetTagValue("gh") with
+                | Some(ValueSome issue_no) when i.GetTagValue("gh_prio").IsSome -> Some(i, issue_no)
+                | _ -> None
+            )
+        with
+        | None -> Error("No item tagged @gh_prio and @gh:###!")
+        | Some(prio_node, pinned_issue_no) ->
+            let priorities_in_order =
+                repo_root.Items
+                |> Seq.choose(fun i ->
+                    match i.GetTagValue("gh") with
+                    | Some(ValueSome issue_no) when i.GetTagValue("gh_prio").IsNone -> Some issue_no
+                    | _ -> None
+                )
+
+            let body = StringBuilder()
+
+            for line in prio_node.FrontMatter do
+                body.AppendLine(line) |> ignore
+
+            body.AppendLine("\n----") |> ignore
+
+            for prio in priorities_in_order do
+                body.AppendLine("- #" + prio) |> ignore
+
+            let body_tmp = Path.GetTempFileName()
+            File.WriteAllText(body_tmp, body.ToString())
+
+            $"issue edit --body-file {body_tmp} --repo {repo} {pinned_issue_no}"
+            |> run_gh_command
+            |> function
+                | Error reason -> Error reason
+                | Ok(reply) ->
+                    let issue = reply.Split("issues/").[1]
+                    Ok($"Updated priorities issue #{issue}!")
