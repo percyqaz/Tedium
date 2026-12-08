@@ -42,3 +42,18 @@ type Mode =
             if global_search then GlobalSearch(GlobalSearchMode.FromNormalMode(cm.ToNormalMode(), search_text))
             elif query <> "" then Search(SearchMode.FromNormalMode(cm.ToNormalMode(), query))
             else Calendar cm
+
+    member this.GithubIssueInfo() : GitHub.IssueContext option =
+        match this.Selected with
+        | None -> None
+        | Some item ->
+            let scope =
+                match this with
+                | Mode.GlobalSearch sm -> sm.SelectedSearchResult.Value.Scope
+                | Mode.Normal nm -> nm.Scope
+                | Mode.Search sm -> sm.Scope
+                | Mode.Calendar cm -> cm.SelectedCalendarItem.Value.Scope
+
+            match scope.GetTagValue("repo"), item.GetTagValue("gh") with
+            | Some(ValueSome(repo)), Some(ValueSome(issue)) -> Some { Repo = repo; Number = issue }
+            | _ -> None

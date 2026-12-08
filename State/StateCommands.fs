@@ -159,10 +159,24 @@ type StateCommands =
         state.MarkDirty()
         state.Mode.Selected |> Option.iter _.MarkDone()
 
+        match state.Mode.GithubIssueInfo() with
+        | Some ctx ->
+            match GitHub.close_issue(ctx) with
+            | Ok() -> state.StatusLine <- sprintf "Closed %O" ctx
+            | Error reason -> state.StatusLine <- reason
+        | None -> ()
+
     [<Extension>]
     static member UnmarkDone(state: State) : unit =
         state.MarkDirty()
         state.Mode.Selected |> Option.iter _.UnmarkDone()
+
+        match state.Mode.GithubIssueInfo() with
+        | Some ctx ->
+            match GitHub.reopen_issue(ctx) with
+            | Ok() -> state.StatusLine <- sprintf "Reopened %O" ctx
+            | Error reason -> state.StatusLine <- reason
+        | None -> ()
 
     [<Extension>]
     static member Delete(state: State) : unit =
@@ -235,30 +249,15 @@ type StateCommands =
 
     [<Extension>]
     static member ShowGitHubIssue(state: State) : unit =
-        let scope =
-            match state.Mode with
-            | Mode.GlobalSearch sm -> sm.SelectedSearchResult |> Option.map _.Scope
-            | Mode.Normal nm -> Some nm.Scope
-            | Mode.Search sm -> Some sm.Scope
-            | Mode.Calendar cm -> Some(cm.SelectedCalendarItem |> Option.map _.Scope |> Option.defaultValue cm.Scope)
-
-        match scope, state.Mode.Selected with
-        | Some scope, None ->
-            match scope.GetTagValue("repo") with
-            | Some(ValueSome _) -> state.StatusLine <- "NYI"
-            | _ -> state.StatusLine <- "No repo provided"
-        | Some scope, Some item ->
-            match scope.GetTagValue("repo"), item.GetTagValue("gh") with
-            | Some(ValueSome(repo)), Some(ValueSome(issue)) ->
-                match GitHub.get_issue(repo, issue) with
-                | Ok issue ->
-                    Console.Clear()
-                    issue.Print()
-                    Console.ReadKey(true) |> ignore
-                | Error reason -> state.StatusLine <- reason
-            | _, Some _ -> state.StatusLine <- "No repo provided"
-            | _ -> state.StatusLine <- "No repo/issue provided"
-        | _ -> ()
+        match state.Mode.GithubIssueInfo() with
+        | Some ctx ->
+            match GitHub.get_issue(ctx) with
+            | Ok issue ->
+                Console.Clear()
+                issue.Print()
+                Console.ReadKey(true) |> ignore
+            | Error reason -> state.StatusLine <- reason
+        | None -> state.StatusLine <- "No repo/issue provided"
 
     [<Extension>]
     static member DispatchCommand(state: State, command: string) : unit =
@@ -292,7 +291,7 @@ type StateCommands =
         | "rename" -> state.Rename()
         | "color_tag" -> state.ColorTag(args)
         | "calendar" -> state.ToggleCalendar()
-        | "show_github_issue" -> state.ShowGitHubIssue()
+        | "gh_show" -> state.ShowGitHubIssue()
         | _ -> state.StatusLine <- sprintf "Unrecognised command '%s'" split.[0]
 
     [<Extension>]

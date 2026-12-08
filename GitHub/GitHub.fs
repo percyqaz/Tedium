@@ -9,6 +9,14 @@ module GitHub =
     // load particular issue from repo
     //  in this view: close, reopen, edit body and title, assign, back to list
 
+    type IssueContext =
+        {
+            Repo: string
+            Number: string
+        }
+
+        override this.ToString() : string = sprintf "%s/#%s" this.Repo this.Number
+
     let private run_gh_command (command: string) : Result<string, string> =
         let start_info =
             ProcessStartInfo(
@@ -35,8 +43,17 @@ module GitHub =
         run_gh_command("issue list -L 100 --json assignees,author,body,labels,number,title,updatedAt --repo " + repo)
         |> Result.map JsonSerializer.Deserialize<Issue array>
 
-    let get_issue (repo: string, number: string) : Result<Issue, string> =
+    let get_issue (ctx: IssueContext) : Result<Issue, string> =
         run_gh_command(
-            "issue view --json assignees,author,body,labels,number,title,updatedAt --repo " + repo + " " + number
+            "issue view --json assignees,author,body,labels,number,title,updatedAt --repo "
+            + ctx.Repo
+            + " "
+            + ctx.Number
         )
         |> Result.map JsonSerializer.Deserialize<Issue>
+
+    let close_issue (ctx: IssueContext) : Result<unit, string> =
+        run_gh_command("issue close --repo " + ctx.Repo + " " + ctx.Number) |> Result.map ignore
+
+    let reopen_issue (ctx: IssueContext) : Result<unit, string> =
+        run_gh_command("issue reopen --repo " + ctx.Repo + " " + ctx.Number) |> Result.map ignore
