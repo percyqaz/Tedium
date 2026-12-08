@@ -25,6 +25,13 @@ type TodoItem =
                     this.Tags.Remove(tag_already_added)
         | None -> this.Tags <- this.Tags.Add(tag)
 
+    member this.AddTag(tag: Tag) : unit =
+        match this.Tags |> Seq.tryFind(fun t -> t.Label = tag.Label) with
+        | Some tag_already_added -> this.Tags.Remove(tag_already_added) |> ignore
+        | None -> ()
+
+        this.Tags <- this.Tags.Add(tag)
+
     member this.GetTagValue(label: string) : string ValueOption Option =
         this.Tags |> Seq.tryFind(fun t -> t.Label = label) |> Option.map _.Value
 
@@ -56,6 +63,11 @@ type TodoElement =
     member this.ToggleTag(tag: Tag) : unit =
         match this.Guts with
         | Item item -> item.ToggleTag(tag)
+        | _ -> ()
+
+    member this.AddTag(tag: Tag) : unit =
+        match this.Guts with
+        | Item item -> item.AddTag(tag)
         | _ -> ()
 
     member this.GetTagValue(label: string) : string ValueOption Option =

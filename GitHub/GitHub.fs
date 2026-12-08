@@ -1,5 +1,6 @@
 namespace Tedium
 
+open System
 open System.IO
 open System.Diagnostics
 open System.Text
@@ -68,48 +69,77 @@ module GitHub =
     let reopen_issue (ctx: IssueContext) : Result<unit, string> =
         $"issue reopen --repo {ctx.Repo} {ctx.Issue}" |> run_gh_command |> Result.map ignore
 
-    let issue_from_item (item: TodoElement) : title: string * body: string * labels: Set<string> =
-        let body = StringBuilder()
-        body.AppendLine("### Overview") |> ignore
+    let sync_with_issue (ctx: GithubContext, item: TodoElement) : Result<string, string> =
 
-        for line in item.FrontMatter do
-            body.AppendLine(line) |> ignore
+        let issue_from_item (item: TodoElement) : title: string * body: string * labels: Set<string> =
+            let body = StringBuilder()
+            body.AppendLine("### Overview") |> ignore
 
-        if item.Items.Count > 0 then
-            body.AppendLine("").AppendLine("### Tasks") |> ignore
+            for line in item.FrontMatter do
+                body.AppendLine(line) |> ignore
 
-            for child in item.Items do
-                match child.Guts with
-                | Item i -> body.Append(if i.Done then "- [x] " else "- [ ] ").AppendLine(i.Text) |> ignore
-                | _ -> ()
+            if item.Items.Count > 0 then
+                body.AppendLine("").AppendLine("### Tasks") |> ignore
 
-        let title, labels =
+                for child in item.Items do
+                    match child.Guts with
+                    | Item i -> body.Append(if i.Done then "- [x] " else "- [ ] ").AppendLine(i.Text) |> ignore
+                    | _ -> ()
+
+            let title, labels =
+                match item.Guts with
+                | Item i ->
+                    i.Text.Replace("\"", "'"),
+                    i.Tags
+                    |> Seq.choose(fun t ->
+                        if t.Label.StartsWith("gh_") && t.Value.IsNone then
+                            Some(t.Label.Substring(3).Replace("_", " "))
+                        else
+                            None
+                    )
+                    |> Set.ofSeq
+                | File f -> f.Path, Set.empty
+
+            title, body.ToString(), labels
+
+        let import_github_issue (issue: GithubIssue, item: TodoElement) : Result<string, string> =
+            assert (item.FrontMatter.Count = 0)
+
+            let new_fm_lines =
+                issue.Body.Replace("\r", "").Replace("### Overview\n", "").Replace("\n### Tasks\n", "").Split("\n")
+
+            for line in new_fm_lines do
+                if line.StartsWith("- [x] ") then
+                    item.Items.Add(
+                        {
+                            Guts = Item { Text = line.Substring(6); Done = true; Tags = Set.empty }
+                            FrontMatter = ResizeArray<_>()
+                            Items = ResizeArray<_>()
+                        }
+                    )
+                elif line.StartsWith("- [ ] ") then
+                    item.Items.Add(
+                        {
+                            Guts = Item { Text = line.Substring(6); Done = false; Tags = Set.empty }
+                            FrontMatter = ResizeArray<_>()
+                            Items = ResizeArray<_>()
+                        }
+                    )
+                else
+                    item.FrontMatter.Add(line)
+
+            for label in issue.Labels do
+                if String.forall (fun c -> c = ' ' || Char.IsAsciiLetter(c)) label.Name then
+                    item.AddTag({ Label = "gh_" + label.Name.ToLower().Replace(" ", "_"); Value = ValueNone })
+
             match item.Guts with
-            | Item i ->
-                i.Text.Replace("\"", "'"),
-                i.Tags
-                |> Seq.choose(fun t ->
-                    if t.Label.StartsWith("gh_") && t.Value.IsNone then
-                        Some(t.Label.Substring(3).Replace("_", " "))
-                    else
-                        None
-                )
-                |> Set.ofSeq
-            | File f -> f.Path, Set.empty
+            | Item inner -> inner.Text <- issue.Title.Replace("@", "")
+            | File _ -> ()
 
-        title, body.ToString(), labels
+            Ok(sprintf "Updated item with details from #%i!" issue.Number)
 
-    let update_or_create_issue (ctx: GithubContext, item: TodoElement) : Result<string, string> =
-        let body_tmp = Path.GetTempFileName()
-        let title, body, labels = issue_from_item(item)
-        File.WriteAllText(body_tmp, body)
-
-        match ctx.Issue with
-        | Some issue ->
-            match get_issue({ Repo = ctx.Repo; Issue = issue }) with
-            | Error reason -> Error reason
-            | Ok existing_issue ->
-
+        let update_github_issue (existing_issue: GithubIssue, issue: string, item: TodoElement) =
+            let title, body, labels = issue_from_item(item)
             let existing_labels = existing_issue.Labels |> Seq.map _.Name |> Set.ofSeq
             let preserved_labels = Set.intersect labels existing_labels
 
@@ -119,28 +149,50 @@ module GitHub =
             let added_labels = Set.difference labels existing_labels |> String.concat ","
 
             if added_labels <> "" then
-                $"issue edit --add-label \"{added_labels}\" {issue}"
+                $"issue edit --add-label \"{added_labels}\" --repo {ctx.Repo} {issue}"
                 |> run_gh_command
                 |> function
                     | Error reason -> printfn "%s" reason
                     | _ -> ()
 
             if removed_labels <> "" then
-                $"issue edit --remove-label \"{removed_labels}\" {issue}"
+                $"issue edit --remove-label \"{removed_labels}\" --repo {ctx.Repo} {issue}"
                 |> run_gh_command
                 |> function
                     | Error reason -> printfn "%s" reason
                     | _ -> ()
 
-            $"issue edit --title \"{title}\" --body-file {body_tmp} {issue}" |> run_gh_command
-        | None ->
-            let labels = String.concat "," labels
+            let body_tmp = Path.GetTempFileName()
+            File.WriteAllText(body_tmp, body)
 
-            $"issue create --title \"{title}\" --body-file {body_tmp} --label \"{labels}\""
+            $"issue edit --title \"{title}\" --body-file {body_tmp} --repo {ctx.Repo} {issue}"
             |> run_gh_command
             |> function
                 | Error reason -> Error reason
                 | Ok(reply) ->
                     let issue = reply.Split("issues/").[1]
-                    item.ToggleTag({ Label = "gh"; Value = ValueSome issue })
-                    Ok("Created issue #" + issue)
+                    Ok($"Updated issue #{issue}!")
+
+        let create_github_issue (item: TodoElement) =
+            let title, body, labels = issue_from_item(item)
+            let labels = String.concat "," labels
+
+            let body_tmp = Path.GetTempFileName()
+            File.WriteAllText(body_tmp, body)
+
+            $"issue create --title \"{title}\" --body-file {body_tmp} --label \"{labels} --repo {ctx.Repo}\""
+            |> run_gh_command
+            |> function
+                | Error reason -> Error reason
+                | Ok(reply) ->
+                    let issue = reply.Split("issues/").[1]
+                    item.AddTag({ Label = "gh"; Value = ValueSome issue })
+                    Ok($"Created new issue #{issue}!")
+
+        match ctx.Issue with
+        | Some issue ->
+            match get_issue({ Repo = ctx.Repo; Issue = issue }) with
+            | Error reason -> Error reason
+            | Ok existing_issue when item.FrontMatter.Count > 0 -> update_github_issue(existing_issue, issue, item)
+            | Ok existing_issue -> import_github_issue(existing_issue, item)
+        | None -> create_github_issue(item)

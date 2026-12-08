@@ -249,7 +249,9 @@ type StateCommands =
 
     [<Extension>]
     static member SyncGitHubIssue(state: State) : unit =
-        match GitHub.update_or_create_issue(state.Mode.GithubInfo().Value, state.Mode.Selected.Value) with
+        state.MarkDirty()
+
+        match GitHub.sync_with_issue(state.Mode.GithubInfo().Value, state.Mode.Selected.Value) with
         | Ok reply -> state.StatusLine <- reply
         | Error reason -> state.StatusLine <- reason
 
