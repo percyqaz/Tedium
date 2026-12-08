@@ -106,7 +106,12 @@ module GitHub =
             assert (item.FrontMatter.Count = 0)
 
             let new_fm_lines =
-                issue.Body.Replace("\r", "").Replace("### Overview\n", "").Replace("\n### Tasks\n", "").Split("\n")
+                issue.Body
+                    .Replace("\r", "")
+                    .Replace("### Overview\n", "")
+                    .Replace("\n### Tasks\n", "")
+                    .TrimStart()
+                    .Split("\n")
 
             for line in new_fm_lines do
                 if line.StartsWith("- [x] ") then
@@ -175,12 +180,18 @@ module GitHub =
 
         let create_github_issue (item: TodoElement) =
             let title, body, labels = issue_from_item(item)
-            let labels = String.concat "," labels
+
+            let labels =
+                if labels.Count > 0 then
+                    let comma_sep = String.concat "," labels
+                    $" --label \"{comma_sep}\""
+                else
+                    ""
 
             let body_tmp = Path.GetTempFileName()
             File.WriteAllText(body_tmp, body)
 
-            $"issue create --title \"{title}\" --body-file {body_tmp} --label \"{labels} --repo {ctx.Repo}\""
+            $"issue create --title \"{title}\" --body-file {body_tmp}{labels} --repo {ctx.Repo}\""
             |> run_gh_command
             |> function
                 | Error reason -> Error reason
@@ -195,4 +206,5 @@ module GitHub =
             | Error reason -> Error reason
             | Ok existing_issue when item.FrontMatter.Count > 0 -> update_github_issue(existing_issue, issue, item)
             | Ok existing_issue -> import_github_issue(existing_issue, item)
-        | None -> create_github_issue(item)
+        | None when item.FrontMatter.Count > 0 -> create_github_issue(item)
+        | None -> Error("Write a description first!")
