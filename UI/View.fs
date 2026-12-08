@@ -9,6 +9,7 @@ type View(state: State) =
 
     member this.ElementLine(element: TodoElement, is_selected: bool) : string =
         let inline item_line (item: TodoItem, element: TodoElement) : string =
+
             let done_marker =
                 if item.Done then "x".ForeColor(0x66FF66) else "*".ForeColor(0xFF8888)
 
@@ -28,8 +29,14 @@ type View(state: State) =
 
             let tags = item.Tags |> Seq.map format_tag |> String.concat "" |> _.Bold()
 
+            let done_marker, text =
+                if item.Text.StartsWith("----") then
+                    " ", item.Text.ForeColor(if item.Done then 0x66FF66 else 0xFF8888)
+                else
+                    done_marker, item.Text
+
             let line =
-                sprintf "%s %s%s%s%s" done_marker item.Text tags more_items_marker description_marker
+                sprintf "%s %s%s%s%s" done_marker text tags more_items_marker description_marker
 
             if is_selected then line.BackColor(0x666622) else line
 

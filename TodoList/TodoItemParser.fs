@@ -56,7 +56,7 @@ type TodoItemParser() =
 
     member private this.TryParseFrontMatter(indent: Indentation, line: string) : bool =
         if line.Substring(0, min line.Length indent.Level).Trim(' ') = "" then
-            indent.FrontMatter.Add(line.Substring(indent.Level))
+            indent.FrontMatter.Add(line.Substring(min line.Length indent.Level))
             true
         else
             false
