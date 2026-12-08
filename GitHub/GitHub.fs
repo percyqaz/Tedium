@@ -229,8 +229,11 @@ module GitHub =
                 repo_root.Items
                 |> Seq.choose(fun i ->
                     match i.GetTagValue("gh") with
-                    | Some(ValueSome issue_no) when i.GetTagValue("gh_prio").IsNone -> Some issue_no
-                    | _ -> None
+                    | Some(ValueSome issue_no) when i.GetTagValue("gh_prio").IsNone -> Some("- #" + issue_no)
+                    | _ ->
+                        match i.Guts with
+                        | Item item when item.Text.StartsWith("----") -> Some("#### " + item.Text)
+                        | _ -> None
                 )
 
             let body = StringBuilder()
@@ -241,7 +244,7 @@ module GitHub =
             body.AppendLine("\n----") |> ignore
 
             for prio in priorities_in_order do
-                body.AppendLine("- #" + prio) |> ignore
+                body.AppendLine(prio) |> ignore
 
             let body_tmp = Path.GetTempFileName()
             File.WriteAllText(body_tmp, body.ToString())
