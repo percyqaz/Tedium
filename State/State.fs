@@ -1,6 +1,7 @@
 namespace Tedium
 
 open System
+open System.IO
 
 type State =
     {
@@ -17,11 +18,19 @@ type State =
 
     static member Create(path: string) : State =
         let root = TodoListRoot.Load(path)
+        let normal_mode = NormalMode.Create(root)
+
+        normal_mode.RestorePosition(
+            try
+                File.ReadAllLines(path + ".pos")
+            with _ ->
+                [||]
+        )
 
         {
             Running = true
             Dirty = false
-            Mode = Mode.Normal(NormalMode.Create(root))
+            Mode = Mode.Normal(normal_mode)
             CommandBuffer = CommandBuffer()
             SearchBuffer = TextBuffer()
             SearchBufferFocused = false
@@ -37,6 +46,15 @@ type State =
             this.Mode.Root.Save()
             this.StatusLine <- sprintf "Autosaved (%s)" (DateTime.Now.ToShortTimeString())
             this.Dirty <- false
+
+        let position =
+            match this.Mode with
+            | Mode.Normal nm -> nm.Position
+            | Mode.Search sm -> sm.ToNormalMode().Position
+            | Mode.Calendar cm -> cm.ToNormalMode().Position
+            | Mode.GlobalSearch gm -> gm.ToNormalMode().Position
+
+        File.WriteAllLines(this.Mode.Root.Path + ".pos", position)
 
     member this.AddKey(input: ConsoleKeyInfo) : unit =
         if this.SearchBufferFocused then

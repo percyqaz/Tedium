@@ -37,6 +37,29 @@ type NormalMode =
         this.Items.Insert(index + 1, new_item)
         this.Selection <- Some(index + 1)
 
+    member this.Position: string array =
+        let before =
+            this.Stack |> Seq.map(fun (scope, idx) -> scope.Items.[idx].Name) |> Seq.rev |> Array.ofSeq
+
+        match this.Selection with
+        | Some index -> Array.append before [| this.Scope.Items.[index].Name |]
+        | None -> before
+
+    member this.RestorePosition(position: string array) : unit =
+        while this.Close() do
+            ()
+
+        let mutable i = 0
+
+        while i < position.Length do
+            this.Selection <- this.Scope.Items |> Seq.tryFindIndex(fun x -> x.Name = position.[i])
+
+            match this.Selection with
+            | Some _ when i + 1 < position.Length ->
+                this.Open()
+                i <- i + 1
+            | _ -> i <- position.Length
+
     static member Create(root: TodoListRoot) : NormalMode =
         {
             Root = root

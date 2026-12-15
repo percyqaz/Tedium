@@ -60,6 +60,11 @@ type TodoElement =
 
     override this.ToString() : string = this.Guts.ToString()
 
+    member this.Name: string =
+        match this.Guts with
+        | Item item -> item.Text
+        | File file -> file.Path
+
     member this.ToggleTag(tag: Tag) : unit =
         match this.Guts with
         | Item item -> item.ToggleTag(tag)
