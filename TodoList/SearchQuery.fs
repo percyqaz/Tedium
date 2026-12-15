@@ -56,7 +56,7 @@ type SearchQuery =
 
         this.Sort |> List.map get_key
 
-    member this.Apply(items: ResizeArray<TodoElement>) : TodoElement array =
+    member this.Apply(items: TodoElement seq) : TodoElement array =
 
         let filtered =
             items

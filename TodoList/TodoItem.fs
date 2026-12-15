@@ -65,6 +65,11 @@ type TodoElement =
         | Item item -> item.Text
         | File file -> file.Path
 
+    member this.Done: bool =
+        match this.Guts with
+        | Item item -> item.Done
+        | File file -> false
+
     member this.ToggleTag(tag: Tag) : unit =
         match this.Guts with
         | Item item -> item.ToggleTag(tag)
